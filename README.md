@@ -29,7 +29,7 @@ bun scripts/dev.mjs   # http://localhost:8820, sample data, fake GitHub
 
 ## Deploy
 
-Cloudflare Worker with D1. Create the database, put its id in `wrangler.toml`, apply `schema.sql`, then `bunx wrangler@4 deploy`.
+Cloudflare Worker with D1. Create the database, put its id in `wrangler.toml`, apply `schema.sql`, then `bunx wrangler@4 deploy`. An existing database also needs each file in `migrations/` once, before the deploy that uses it.
 The hourly cron snapshots at most 40 products per run (Workers Free allows 50 outside calls).
 Set `GITHUB_TOKEN` as a secret for a higher GitHub rate limit.
 

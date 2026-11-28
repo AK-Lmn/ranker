@@ -215,8 +215,10 @@ test('/api/mentions answers with no mentions', async () => {
   expect((await r.json()).items).toEqual([]);
 });
 
-test('page views share one catalog read for a minute, and a submit refreshes it', async () => {
+test('page views share one catalog build, and a submit rebuilds it 15 minutes later', async () => {
   const t = setup({ 'acme/run': { stars: 10 }, 'acme/two': { stars: 5 } });
+  let clock = NOW;
+  t.deps.now = () => clock;
   await t.post('/api/submit', { url: 'https://github.com/acme/run' });
   let reads = 0;
   const prepare = t.env.DB.prepare.bind(t.env.DB);
@@ -224,7 +226,13 @@ test('page views share one catalog read for a minute, and a submit refreshes it'
   await t.call('/'); await t.call('/'); await t.call('/live');
   expect(reads).toBe(1);
   await t.post('/api/submit', { url: 'https://github.com/acme/two' });
+  // The new product's own page and badge read its rows by key until the next build.
+  expect((await t.call('/acme/two')).status).toBe(200);
+  expect(await (await t.call('/badge/acme-two.svg')).text()).not.toContain('Not listed yet');
   await t.call('/');
+  expect(reads).toBe(1);
+  clock += 16 * 60000;
+  expect(await (await t.call('/')).text()).toContain('acme/two');
   expect(reads).toBe(2);
 });
 
