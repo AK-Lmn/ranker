@@ -29,34 +29,79 @@ async function cachedResponse(request, body, contentType, cacheControl) {
   return new Response(request.method === 'HEAD' ? null : body, { headers });
 }
 
-// The catalog only changes hourly (snapshot job) or on a submit, so keep one copy per isolate for an hour.
-// A minute was not enough: isolates are short-lived, and the snapshots read alone (about 6.7k rows) ran ~500 times a day, 3.4M of the 5M free rows.
-// Without this every page view re-read four whole tables and used 3M of the 5M free D1 rows a day.
+// The catalog only changes hourly (snapshot job) or on a submit. Reading it from its four tables costs about 12k rows
+// (products, 400 days of snapshots, mentions, facts), and colos x hours x isolates did that hundreds of times a day:
+// 4.96M of the 5M free D1 rows on 2026-11-28. So the built catalog is stored in D1 itself, in the `catalog` table,
+// as a few large rows, and rebuilt at most once an hour (15 minutes after a submit or verify), by one isolate at a time.
+// Each isolate keeps a copy for ten minutes, and so does the colo's shared Cache API.
 const memo = new WeakMap();
-const TTL = 60 * 60000;
-// The isolate copy dies with the isolate, so a second copy lives in the colo's shared Cache API: one D1 read of the catalog
-// per hour per colo, not per isolate. Tests and local runs have no `caches`, and then only the isolate copy is used.
+const TTL = 10 * 60000;
+const BUILD_TTL = 60 * 60000;
+const DIRTY_AGE = 15 * 60000;
+const PART = 400000; // characters per catalog row; a D1 row holds 2 MB at most
+// Tests and local runs have no `caches`, and then only the isolate copy is used.
 const SHARED = 'https://ranker.flisk.si/__catalog';
 const shared = () => (typeof caches !== 'undefined' ? caches.default : null);
-export const dropLoadCache = (env) => { memo.delete(env.DB); shared()?.delete(SHARED).catch(() => {}); };
-async function load(env, today) {
+export const dropLoadCache = async (env) => {
+  memo.delete(env.DB);
+  shared()?.delete(SHARED).catch(() => {});
+  try { await env.DB.prepare('UPDATE catalog SET dirty = 1 WHERE part = 0').run(); } catch {}
+};
+async function load(env, today, now = Date.now()) {
   const hit = memo.get(env.DB);
-  if (hit && hit.today === today && Date.now() - hit.t < TTL) return hit.v;
+  if (hit && hit.today === today && now - hit.t < TTL) return hit.v;
   const cache = shared();
   const edge = cache && await cache.match(SHARED).then((r) => r && r.json()).catch(() => null);
-  if (edge && edge.today === today) { memo.set(env.DB, { t: Date.now(), today, v: edge.v }); return edge.v; }
-  const v = await loadFresh(env, today);
-  memo.set(env.DB, { t: Date.now(), today, v });
+  if (edge && edge.today === today) { memo.set(env.DB, { t: now, today, v: edge.v }); return edge.v; }
+  const v = await stored(env, today, now);
+  memo.set(env.DB, { t: now, today, v });
   if (cache) cache.put(SHARED, new Response(JSON.stringify({ today, v }), { headers: { 'cache-control': 'public, max-age=' + TTL / 1000 } })).catch(() => {});
   return v;
 }
-async function loadFresh(env, today) {
+// The stored catalog when it is fresh enough, else a new build. Only the isolate that wins the `at` swap rebuilds; the rest use the old copy.
+export async function stored(env, today, now = Date.now()) {
+  let rows;
+  try { rows = (await env.DB.prepare('SELECT part, day, at, dirty, data FROM catalog ORDER BY part').all()).results || []; }
+  catch { return loadFresh(env, today); } // the catalog table is not created yet
+  let s = null;
+  if (rows.length) try { s = { ...rows[0], c: JSON.parse(rows.map((r) => r.data).join('')) }; } catch {}
+  const age = s ? now - s.at : Infinity;
+  if (s && s.day === today && age < BUILD_TTL && !(s.dirty && age >= DIRTY_AGE)) return s.c.v;
+  if (s && !(await env.DB.prepare('UPDATE catalog SET at = ? WHERE part = 0 AND at = ?').bind(now, s.at).run()).meta?.changes) return s.c.v;
+  const c = await build(env, today, s?.c);
+  const text = JSON.stringify(c), parts = [];
+  for (let i = 0; i < text.length; i += PART) parts.push(text.slice(i, i + PART));
+  const put = env.DB.prepare('INSERT INTO catalog (part, day, at, dirty, data) VALUES (?,?,?,0,?)');
+  await env.DB.batch([env.DB.prepare('DELETE FROM catalog'), ...parts.map((d, i) => put.bind(i, today, now, d))]).catch(() => {});
+  return c.v;
+}
+// Snapshots of past days do not change, so a rebuild keeps the last build's copy and reads only the last three days again
+// (today's rows change every hour, and the ingest writes a new product's baseline for yesterday).
+// Once a week, or with no usable copy, all 400 days are read, which also picks up backfills.
+async function build(env, today, prev) {
+  const ago = (n) => dayOf(Date.parse(today + 'T00:00:00Z') - n * 864e5);
+  const from = ago(400), keep = !!prev?.v && prev.base > ago(7), since = keep ? ago(2) : from;
+  const v = await loadFresh(env, today, since);
+  if (keep) v.snaps = [...prev.v.snaps.filter((x) => x.day >= from && x.day < since), ...v.snaps];
+  return { base: keep ? prev.base : today, v };
+}
+async function loadFresh(env, today, since = dayOf(Date.parse(today + 'T00:00:00Z') - 400 * 864e5)) {
   const products = (await env.DB.prepare('SELECT * FROM products').all()).results || [];
-  const from = new Date(Date.parse(today + 'T00:00:00Z') - 400 * 864e5).toISOString().slice(0, 10);
-  const snaps = (await env.DB.prepare('SELECT slug, day, stars, forks FROM snapshots WHERE day >= ?').bind(from).all()).results || [];
+  const snaps = (await env.DB.prepare('SELECT slug, day, stars, forks FROM snapshots WHERE day >= ?').bind(since).all()).results || [];
   const mentions = (await env.DB.prepare('SELECT m.url, m.slug, m.source, m.text, m.author, m.at FROM mentions m WHERE m.at > ? ORDER BY m.at DESC LIMIT 300').bind(Date.now() - 30 * 864e5).all()).results || [];
   const facts = Object.fromEntries(((await env.DB.prepare('SELECT slug, json FROM facts').all()).results || []).map((r) => { try { return [r.slug, JSON.parse(r.json)]; } catch { return [r.slug, null]; } }));
   return { products, snaps, mentions, facts };
+}
+// A product listed or verified after the catalog was built: read its own rows by primary key.
+// `all` also re-reads a listed product that is not verified yet, so a page shows the badge check as soon as it passes.
+async function withProduct(env, d, slug, all) {
+  const have = d.products.find((x) => x.slug === slug);
+  if (have && (!all || have.verified)) return d;
+  const p = await env.DB.prepare('SELECT * FROM products WHERE slug = ?').bind(slug).first();
+  if (!p) return d;
+  if (have) return { ...d, products: d.products.map((x) => (x.slug === slug ? p : x)) };
+  const snaps = (await env.DB.prepare('SELECT slug, day, stars, forks FROM snapshots WHERE slug = ?').bind(slug).all()).results || [];
+  return { ...d, products: [...d.products, p], snaps: [...d.snaps, ...snaps] };
 }
 const ranked = (d, period, today) => trending(d.products, d.snaps, period, today);
 
@@ -105,7 +150,7 @@ async function submitProduct(req, env, deps) {
     env.DB.prepare('INSERT OR REPLACE INTO snapshots (slug, day, stars, forks) VALUES (?,?,?,?)').bind(slug, today, r.stars, r.forks),
     env.DB.prepare('INSERT INTO days (day, n) VALUES (?, 1) ON CONFLICT(day) DO UPDATE SET n = n + 1').bind(today),
   ]);
-  dropLoadCache(env);
+  await dropLoadCache(env);
   return json(await summary(env, slug));
 }
 
@@ -121,7 +166,7 @@ export async function handle(req, env, deps = {}) {
   const who = await userOf(req, env);
   const html = (s, status = 200) => mk(s, status, who);
   if (path === '/api/repos') {
-    const { results } = await env.DB.prepare('SELECT slug, repo FROM products').all();
+    const results = (await load(env, today, deps.now())).products.map(({ slug, repo }) => ({ slug, repo }));
     // Public list of the repos Ranker tracks; Cilytics reads it from the browser to suggest what to scan.
     const r = json(results);
     r.headers.set('access-control-allow-origin', '*');
@@ -168,7 +213,7 @@ export async function handle(req, env, deps = {}) {
     const lang = sp.get('lang') || '', min = Number(sp.get('min')) || 0, cat = sp.get('cat') || '';
     const ver = sp.get('v') === '1', rising = sp.get('g') === '1';
     if (qs.length < 2 && !lang && !min && !cat && !ver && !rising) return json({ n: 0, total: 0, html: '' });
-    const d = await load(env, today);
+    const d = await load(env, today, deps.now());
     const all = withoutAwesome(ranked(d, period, today));
     // The page only renders the top 100 rows; filters and search look at the whole catalog here.
     const hit = all.filter((r) => (qs.length < 2 || [r.name, r.repo, r.tagline, r.slug].some((x) => String(x || '').toLowerCase().includes(qs)))
@@ -198,14 +243,13 @@ export async function handle(req, env, deps = {}) {
     const p = await env.DB.prepare('SELECT slug, repo, homepage FROM products WHERE slug = ?').bind(m[1]).first();
     if (!p) return json({ error: 'Not listed.' }, 404);
     const ok = isSite(p.repo) ? await hasSiteBadge(p.homepage, p.slug, { fetch: deps.fetch, origin }) : await hasBadge(p.repo, p.slug, { fetch: deps.fetch, origin });
-    if (ok) await env.DB.prepare('UPDATE products SET verified = 1 WHERE slug = ?').bind(p.slug).run();
-    dropLoadCache(env);
+    if (ok) { await env.DB.prepare('UPDATE products SET verified = 1 WHERE slug = ?').bind(p.slug).run(); await dropLoadCache(env); }
     return json({ verified: ok });
   }
 
   if (path === '/api/trending') {
     if (asked !== null && !known) return json({ error: 'period must be daily, weekly, monthly or yearly' }, 400);
-    const d = await load(env, today);
+    const d = await load(env, today, deps.now());
     const rows = (u.searchParams.get('awesome') === '1' ? ranked(d, period, today) : withoutAwesome(ranked(d, period, today))).slice(0, 100);
     const body = JSON.stringify(rows.map(({ slug, name, repo, stars, gain, rank, verified }) => ({ rank, slug, name, repo, stars, gain, verified: !!verified, period })));
     return cachedResponse(req, body, 'application/json; charset=utf-8', 'public, max-age=300, stale-while-revalidate=600');
@@ -215,7 +259,8 @@ export async function handle(req, env, deps = {}) {
   if (m) {
     const size = u.searchParams.get('size') === 'small' ? 'small' : 'large';
     if (m[1] === 'sample') return svg(page.sampleBadge(size));
-    const d = await load(env, today);
+    let d = await load(env, today, deps.now());
+    if (!d.products.some((x) => x.slug === m[1])) d = await withProduct(env, d, m[1]);
     const row = ranked(d, period, today).find((r) => r.slug === m[1]);
     if (!row) return svg(badgeSvg({ size, label: 'Not listed yet' }));
     if (u.searchParams.get('scope') === 'language' && row.language) {
@@ -233,14 +278,16 @@ export async function handle(req, env, deps = {}) {
   }
   m = /^\/p\/([a-z0-9-]+)$/.exec(path) || (!/^\/(api|badge|p)\//.test(path) && /^\/([\w.-]+\/[\w.-]+)$/.exec(path));
   if (m && !/^\/(compare|live|submit|badges)$/.test(path)) {
-    const d = await load(env, today), want = m[1].toLowerCase();
-    const p = d.products.find((x) => x.slug === want || String(x.repo || '').toLowerCase() === want);
+    let d = await load(env, today, deps.now());
+    const want = m[1].toLowerCase(), is = (x) => x.slug === want || String(x.repo || '').toLowerCase() === want;
+    d = await withProduct(env, d, d.products.find(is)?.slug || slugOf(want), true);
+    const p = d.products.find(is);
     if (!p) return html(page.shell('Not found', '<h1>Not listed.</h1><p class="sub"><a href="/submit" style="text-decoration:underline">Submit it</a>.</p>'), 404);
     return html(page.product(p, ranked(d, 'daily', today).find((r) => r.slug === p.slug), origin, d.snaps, ranked(d, 'daily', today), await rankExtras(d, p, today, Object.fromEntries(Object.keys(PERIODS).map((k) => [k, ranked(d, k, today).find((r) => r.slug === p.slug)?.rank]))), d.mentions.filter((m) => m.slug === p.slug), d.facts[p.slug], earned(p, d.products, d.snaps, today)));
   }
 
   if (path === '/compare') {
-    const d = await load(env, today), all = ranked(d, 'daily', today);
+    const d = await load(env, today, deps.now()), all = ranked(d, 'daily', today);
     const want = (u.searchParams.get('p') || '').split(',').filter(Boolean).slice(0, 4);
     return html(page.compare(want.map((s) => all.find((r) => r.slug === s)).filter(Boolean), d.snaps, all, d.facts, d.mentions));
   }
@@ -251,14 +298,14 @@ export async function handle(req, env, deps = {}) {
     const ps = sl.length ? (await env.DB.prepare('SELECT * FROM products WHERE slug IN (' + sl.map(() => '?').join(',') + ')').bind(...sl).all()).results || [] : [];
     return json({ items: page.mentionItems(ms, ps) });
   }
-  if (path === '/live') return (async () => { const d = await load(env, today); return html(page.live(ranked(d, 'daily', today), d.mentions)); })();
+  if (path === '/live') return (async () => { const d = await load(env, today, deps.now()); return html(page.live(ranked(d, 'daily', today), d.mentions)); })();
   if (path === '/submit') return html(page.submit(who));
-  if (path === '/badges') { const d = await load(env, today); return html(page.badges(ranked(d, 'daily', today), origin)); }
+  if (path === '/badges') { const d = await load(env, today, deps.now()); return html(page.badges(ranked(d, 'daily', today), origin)); }
   if (path === '/') {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       return new Response('Method Not Allowed', { status: 405, headers: { allow: 'GET, HEAD' } });
     }
-    const d = await load(env, today);
+    const d = await load(env, today, deps.now());
     const includeAwesome = u.searchParams.get('awesome') === '1';
     const rows = ranked(d, period, today);
     const response = html(page.home(includeAwesome ? rows : withoutAwesome(rows), period, d.snaps, d.mentions, includeAwesome));
@@ -309,7 +356,6 @@ export async function tick(env, deps = {}) {
   const n = await snapshot(env, deps);
   await refreshMentions(env, deps, 6).catch(() => 0);
   await refreshFacts(env, deps).catch(() => 0);
-  dropLoadCache(env);
   return n;
 }
 
