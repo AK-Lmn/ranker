@@ -154,6 +154,24 @@ async function submitProduct(req, env, deps) {
   return json(await summary(env, slug));
 }
 
+// Public, key-free reads for other Flisk apps (Voto reads both on its tick). Any origin, five minutes at the edge.
+const open = (o, status = 200) => {
+  const r = json(o, status);
+  r.headers.set('access-control-allow-origin', '*');
+  r.headers.set('cache-control', 'public, max-age=300');
+  return r;
+};
+
+// GET /api/v1/stars?repo=<GitHub repo URL> -> {stars}: the latest snapshot of a tracked GitHub repo, 404 when Ranker has none.
+// Two primary-key reads: the product by slug, then its newest snapshot. Website-only products ("site/...") never match.
+async function starsOf(env, input) {
+  const repo = parseRepo(input);
+  if (!repo) return open({ error: 'repo must be a GitHub repo URL, like https://github.com/owner/name' }, 400);
+  const p = isSite(repo) ? null : await env.DB.prepare('SELECT p.repo, (SELECT stars FROM snapshots s WHERE s.slug = p.slug ORDER BY s.day DESC LIMIT 1) AS stars FROM products p WHERE p.slug = ?').bind(slugOf(repo)).first();
+  if (!p || isSite(p.repo) || p.repo.toLowerCase() !== repo.toLowerCase() || !Number.isInteger(p.stars)) return open({ error: 'Ranker does not track that repo.' }, 404);
+  return open({ stars: p.stars });
+}
+
 export async function handle(req, env, deps = {}) {
   deps = { fetch: deps.fetch || fetch, now: deps.now || Date.now };
   const u = new URL(req.url), path = u.pathname, origin = u.origin, today = dayOf(deps.now());
@@ -173,6 +191,7 @@ export async function handle(req, env, deps = {}) {
     r.headers.set('cache-control', 'public, max-age=300');
     return r;
   }
+  if (path === '/api/v1/stars') return starsOf(env, u.searchParams.get('repo'));
   if (req.method === 'POST' && path === '/api/ingest') {
     const key = env.INGEST_KEY;
     if (!key || req.headers.get('authorization') !== `Bearer ${key}`) return json({ error: 'No.' }, 401);
