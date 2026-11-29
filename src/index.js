@@ -154,6 +154,46 @@ async function submitProduct(req, env, deps) {
   return json(await summary(env, slug));
 }
 
+// Public, key-free reads for other Flisk apps (Voto reads both on its tick). Any origin, five minutes at the edge.
+const open = (o, status = 200) => {
+  const r = json(o, status);
+  r.headers.set('access-control-allow-origin', '*');
+  r.headers.set('cache-control', 'public, max-age=300');
+  return r;
+};
+
+// GET /api/v1/stars?repo=<GitHub repo URL> -> {stars}: the latest snapshot of a tracked GitHub repo, 404 when Ranker has none.
+// Two primary-key reads: the product by slug, then its newest snapshot. Website-only products ("site/...") never match.
+async function starsOf(env, input) {
+  const repo = parseRepo(input);
+  if (!repo) return open({ error: 'repo must be a GitHub repo URL, like https://github.com/owner/name' }, 400);
+  const p = isSite(repo) ? null : await env.DB.prepare('SELECT p.repo, (SELECT stars FROM snapshots s WHERE s.slug = p.slug ORDER BY s.day DESC LIMIT 1) AS stars FROM products p WHERE p.slug = ?').bind(slugOf(repo)).first();
+  if (!p || isSite(p.repo) || p.repo.toLowerCase() !== repo.toLowerCase() || !Number.isInteger(p.stars)) return open({ error: 'Ranker does not track that repo.' }, 404);
+  return open({ stars: p.stars });
+}
+
+// GET /api/v1/seed?limit=<1-50, default 20>&cursor=<c> -> {items, next_cursor}: website-only products ("site/<host>"), by slug.
+// Their slugs all start "site-", so one primary-key range read of limit + 1 rows serves a page; the cursor is the last slug sent.
+// Ranker stores no logo, so logo_url is always null; category is the product's first topic, when it has one.
+async function seedPage(env, sp) {
+  const raw = sp.get('limit'), limit = raw === null ? 20 : /^\d{1,2}$/.test(raw) ? Number(raw) : 0;
+  if (limit < 1 || limit > 50) return open({ error: 'limit must be a whole number from 1 to 50' }, 400);
+  const cursor = sp.get('cursor') || 'site-';
+  if (!/^site-[a-z0-9-]{0,200}$/.test(cursor)) return open({ error: 'cursor must be a next_cursor value this endpoint gave' }, 400);
+  const rows = (await env.DB.prepare("SELECT slug, repo, name, tagline, homepage, topics FROM products WHERE slug > ? AND slug < 'site.' AND repo LIKE 'site/%' ORDER BY slug LIMIT ?").bind(cursor, limit + 1).all()).results || [];
+  const page = rows.slice(0, limit);
+  return open({
+    items: page.map((p) => ({
+      name: p.name,
+      tagline: p.tagline || null,
+      website_url: p.homepage || `https://${p.repo.slice(5)}/`,
+      logo_url: null,
+      category: String(p.topics || '').split(',').filter(Boolean)[0] || null,
+    })),
+    next_cursor: rows.length > limit ? page[page.length - 1].slug : null,
+  });
+}
+
 export async function handle(req, env, deps = {}) {
   deps = { fetch: deps.fetch || fetch, now: deps.now || Date.now };
   const u = new URL(req.url), path = u.pathname, origin = u.origin, today = dayOf(deps.now());
@@ -173,6 +213,8 @@ export async function handle(req, env, deps = {}) {
     r.headers.set('cache-control', 'public, max-age=300');
     return r;
   }
+  if (path === '/api/v1/stars') return starsOf(env, u.searchParams.get('repo'));
+  if (path === '/api/v1/seed') return seedPage(env, u.searchParams);
   if (req.method === 'POST' && path === '/api/ingest') {
     const key = env.INGEST_KEY;
     if (!key || req.headers.get('authorization') !== `Bearer ${key}`) return json({ error: 'No.' }, 401);
