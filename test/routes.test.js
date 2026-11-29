@@ -254,5 +254,5 @@ test('old /p/<slug> links move to the GitHub-style /<owner>/<repo> page', async 
   expect(r.status).toBe(301);
   expect(r.headers.get('location')).toBe('/acme/run');
   expect((await t.call('/api/mentions?limit=1')).status).toBe(200);
-  expect((await t.call('/nobody/here')).status).toBe(404);
+  expect((await t.call('/nobody/here')).status).toBe(302); // not listed: sent to the submit page (see github-prefix.test.js)
 });

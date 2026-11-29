@@ -8,6 +8,18 @@ export function parseRepo(input) {
   return `${m[1]}/${m[2]}`;
 }
 
+// A request path used as an address: "/owner/repo(.git)(/)", or "/[http(s)://][www.]github.com/owner/repo(.git)(/anything)" -> "owner/repo"; anything else -> ''.
+// A bare "/a/b/c" is not an address (only the github.com forms may carry extra path), and "/api/x", "/badge/x", "/p/x", "/site/x" never are.
+export function repoFromPath(path) {
+  let p = String(path || '');
+  try { p = decodeURIComponent(p); } catch { return ''; }
+  const m = /^\/(?:https?:\/{1,2})?((?:www\.)?github\.com\/.*)$/i.exec(p);
+  if (m) return parseRepo('https://' + m[1]);
+  const b = /^\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(p);
+  if (!b || /^(api|badge|p|site|login|logout|auth)$/i.test(b[1])) return '';
+  return parseRepo(`https://github.com/${b[1]}/${b[2]}`);
+}
+
 export const slugOf = (repo) => repo.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 const headers = (env) => (env?.GITHUB_TOKEN ? { ...UA, authorization: `Bearer ${env.GITHUB_TOKEN}` } : UA);

@@ -1,5 +1,5 @@
 // Flisk Ranker Worker: routes plus the hourly snapshot job.
-import { parseRepo, resolveLink, slugOf, fetchRepo, hasBadge, fetchFacts, isSite, siteOf, fetchSite, hasSiteBadge } from './github.js';
+import { parseRepo, repoFromPath, resolveLink, slugOf, fetchRepo, hasBadge, fetchFacts, isSite, siteOf, fetchSite, hasSiteBadge } from './github.js';
 import { trending, earned, withoutAwesome, PERIODS, dayOf } from './score.js';
 import { badgeSvg } from './badge.js';
 import * as page from './page.js';
@@ -276,6 +276,15 @@ export async function handle(req, env, deps = {}) {
     const p = await env.DB.prepare('SELECT repo FROM products WHERE slug = ?').bind(m[1]).first();
     if (p?.repo) return new Response(null, { status: 301, headers: { location: '/' + p.repo, 'cache-control': 'public, max-age=86400' } });
   }
+  // Prefix route (like citable.flisk.si/<address>): any GitHub address after the host opens that repo's page.
+  // Listed -> 301 to its page; not listed -> the submit page with the link filled in (never auto-submits).
+  const asked_repo = req.method === 'GET' || req.method === 'HEAD' ? repoFromPath(path) : '';
+  if (asked_repo && !/^\/(compare|live|submit|badges)$/.test(path)) {
+    const d = await withProduct(env, await load(env, today, deps.now()), slugOf(asked_repo), true);
+    const have = d.products.find((x) => String(x.repo || '').toLowerCase() === asked_repo.toLowerCase());
+    if (!have) return new Response(null, { status: 302, headers: { location: '/submit?url=' + encodeURIComponent('https://github.com/' + asked_repo), 'cache-control': 'no-store' } });
+    if (path.toLowerCase() !== ('/' + have.repo).toLowerCase()) return new Response(null, { status: 301, headers: { location: '/' + have.repo, 'cache-control': 'public, max-age=86400' } });
+  }
   m = /^\/p\/([a-z0-9-]+)$/.exec(path) || (!/^\/(api|badge|p)\//.test(path) && /^\/([\w.-]+\/[\w.-]+)$/.exec(path));
   if (m && !/^\/(compare|live|submit|badges)$/.test(path)) {
     let d = await load(env, today, deps.now());
@@ -299,7 +308,7 @@ export async function handle(req, env, deps = {}) {
     return json({ items: page.mentionItems(ms, ps) });
   }
   if (path === '/live') return (async () => { const d = await load(env, today, deps.now()); return html(page.live(ranked(d, 'daily', today), d.mentions)); })();
-  if (path === '/submit') return html(page.submit(who));
+  if (path === '/submit') return html(page.submit(who, u.searchParams.get('url') || ''));
   if (path === '/badges') { const d = await load(env, today, deps.now()); return html(page.badges(ranked(d, 'daily', today), origin)); }
   if (path === '/') {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
