@@ -1,0 +1,113 @@
+{
+  "value": 3.006,
+  "baseline": 0.962,
+  "unit": "% mean error vs GitHub live stars",
+  "sample": 25,
+  "compared": 17,
+  "measuredAt": "2026-11-29T20:33:15.012Z",
+  "run": "local",
+  "rows": [
+    {
+      "repo": "trustno1-coder/VIctory-NVIDIA",
+      "live": 9029,
+      "ranker": 8700,
+      "trendshift": 8950
+    },
+    {
+      "repo": "google-gemini/demolab",
+      "live": 2928,
+      "ranker": 2858,
+      "trendshift": 2899
+    },
+    {
+      "repo": "n0de-sudo/Perfect-Rules",
+      "live": 2860,
+      "ranker": 2789,
+      "trendshift": 2840
+    },
+    {
+      "repo": "clipy-recorder/clipy",
+      "live": 1169,
+      "ranker": 973,
+      "trendshift": 1127
+    },
+    {
+      "repo": "msitarzewski/agency-agents",
+      "live": 171657,
+      "ranker": 171568,
+      "trendshift": 171638
+    },
+    {
+      "repo": "gelenmedya/rustyfiles",
+      "live": 1549,
+      "ranker": 1478,
+      "trendshift": 1536
+    },
+    {
+      "repo": "VUILabsAI/Luna-Translator",
+      "live": 2080,
+      "ranker": 2073,
+      "trendshift": 2077
+    },
+    {
+      "repo": "sol1560/Captae",
+      "live": 1153,
+      "ranker": 1125,
+      "trendshift": 1149
+    },
+    {
+      "repo": "NVIDIA/auto-ontology",
+      "live": 17631,
+      "ranker": 17565,
+      "trendshift": 17598
+    },
+    {
+      "repo": "alesha-pro/llm.asm",
+      "live": 3614,
+      "ranker": 3542,
+      "trendshift": 3570
+    },
+    {
+      "repo": "anomalyco/opencode-rune",
+      "live": 1479,
+      "ranker": 1444,
+      "trendshift": 1456
+    },
+    {
+      "repo": "Reukix/Reloc",
+      "live": 3204,
+      "ranker": 3142,
+      "trendshift": 3190
+    },
+    {
+      "repo": "gary23w/f-ck_data_brokers",
+      "live": 1804,
+      "ranker": 1670,
+      "trendshift": 1722
+    },
+    {
+      "repo": "pithings/unkernel",
+      "live": 4119,
+      "ranker": 4044,
+      "trendshift": 4104
+    },
+    {
+      "repo": "DeadInternetStudios/100x-engineer-skill",
+      "live": 2253,
+      "ranker": 2199,
+      "trendshift": 2241
+    },
+    {
+      "repo": "mattpocock/skills",
+      "live": 335464,
+      "ranker": 335382,
+      "trendshift": 335450
+    },
+    {
+      "repo": "stablyai/orca",
+      "live": 144951,
+      "ranker": 144840,
+      "trendshift": 144934
+    }
+  ]
+}

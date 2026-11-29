@@ -1,0 +1,8 @@
+{
+  "what": { "value": 3.006, "unit": "% star error", "measuredAt": "2026-11-29", "source": "bench/north-star.json" },
+  "who": { "value": 51, "unit": "visitors", "measuredAt": "2026-11-29", "source": "docs/brief-sources.md" },
+  "why": { "value": 3.02, "unit": "pages per visit", "measuredAt": "2026-11-29", "source": "docs/brief-sources.md" },
+  "how": { "value": 105, "unit": "tests", "measuredAt": "2026-11-29", "source": "https://github.com/flisk-sh/ranker/actions/runs/46306745299" },
+  "where": { "value": 10, "unit": "visitors not from Direct", "measuredAt": "2026-11-29", "source": "docs/brief-sources.md" },
+  "when": { "value": 1.61, "unit": "visits per visitor", "measuredAt": "2026-11-29", "source": "docs/brief-sources.md" }
+}

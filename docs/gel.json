@@ -10,5 +10,52 @@
     "migrations-append-only": "block"
   },
   "status": "active",
-  "owner": "@odykyi"
+  "owner": "@odykyi",
+  "north_star": {
+    "metric": "mean error of the star counts ranker.flisk.si shows versus GitHub live, on Trendshift top 25",
+    "baseline": "the star counts Trendshift shows for the same repos",
+    "target": {
+      "ratio": 1.5,
+      "better": "lower"
+    },
+    "result": "bench/north-star.json",
+    "evidence": "docs/north-star/README.md",
+    "measure": "node bench/north-star.mjs --write",
+    "max_age_days": 90
+  },
+  "brief": {
+    "result": "docs/brief.json",
+    "max_age_days": 90,
+    "what": {
+      "answer": "ranks GitHub products by stars gained with live badges",
+      "metric": "percent error of the star counts shown",
+      "target": 1,
+      "better": "lower"
+    },
+    "who": {
+      "answer": "open source makers who want a ranked badge",
+      "metric": "visitors in the last 30 days",
+      "target": 100
+    },
+    "why": {
+      "answer": "stars gained show what is rising, not what is old",
+      "metric": "pages viewed per visit",
+      "target": 4
+    },
+    "how": {
+      "answer": "hourly GitHub snapshots ranked the same way for everyone",
+      "metric": "tests passing in CI",
+      "target": 100
+    },
+    "where": {
+      "answer": "found at ranker.flisk.si and through README badges",
+      "metric": "visitors not arriving direct in 30 days",
+      "target": 20
+    },
+    "when": {
+      "answer": "each time someone checks what is trending today",
+      "metric": "visits per visitor",
+      "target": 2
+    }
+  }
 }
