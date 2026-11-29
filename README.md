@@ -40,4 +40,6 @@ Set `GITHUB_TOKEN` as a secret for a higher GitHub rate limit.
 
 `GET /api/v1/stars?repo=<GitHub repo URL>` answers `{"stars": <whole number>}`, the latest snapshot of a tracked GitHub repo, `404 {"error"}` when Ranker does not track it (website-only products never match), and `400 {"error"}` when `repo` is not a GitHub repo URL. Open to any origin, cached five minutes; Voto reads it once per launch day.
 
+`GET /api/v1/seed?limit=<1-50, default 20>&cursor=<c>` answers `{"items":[{"name","tagline","website_url","logo_url","category"}],"next_cursor":<string or null>}`: the website-only products (`site/<host>`), ordered by slug. Pass `next_cursor` back as `cursor` for the next page; it is `null` on the last page. `tagline` and `category` (the first topic) are `null` when Ranker has none, and `logo_url` is always `null` (Ranker stores no logo). A bad `limit` or `cursor` is `400 {"error"}`. Open to any origin, cached five minutes; Voto imports these as unclaimed listings.
+
 `GET /api/trending` uses `daily` when `period` (or the legacy `type`) is missing, answers `400 {"error":"period must be daily, weekly, monthly or yearly"}` for an unknown value, and repeats the `period` it ranked by on every row.
