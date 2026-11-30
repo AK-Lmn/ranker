@@ -9,6 +9,10 @@ Products ranked by stars gained on GitHub, each with a live README badge.
 - The badge look is one of 625: the body (25, from total stars) times the navy rank (25, from rank position).
 - A product is "verified" when its README contains the badge.
 
+## Languages
+
+English is the default. French lives under `/fr/` (`/fr/` and `/fr/submit`); every language of a page links to the others with `hreflang` (and `x-default` points to English). Strings live in `src/i18n.js`; a missing key falls back to English. Other pages, the product rows and the live search messages are English for now. Any other `/fr/<x>` path is still a GitHub `owner/repo` path.
+
 ## Badge
 
 ```md

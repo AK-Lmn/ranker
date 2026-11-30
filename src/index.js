@@ -10,7 +10,7 @@ import { withSecurityHeaders } from './security-headers.js';
 import { OG_PNG } from './og.js';
 import { appleTouchIcon } from './apple-touch-icon.js';
 
-const mk = (s, status, who) => new Response(s.replace('<!--USER-->', page.userBox(who)), { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, max-age=0' } });
+const mk = (s, status, who, lang = 'en') => new Response(s.replace('<!--USER-->', page.userBox(who, lang)), { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, max-age=0' } });
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json; charset=utf-8' } });
 const svg = (s) => new Response(s, { headers: { 'content-type': 'image/svg+xml; charset=utf-8', 'cache-control': 'public, max-age=300' } });
 
@@ -196,7 +196,11 @@ async function seedPage(env, sp) {
 
 export async function handle(req, env, deps = {}) {
   deps = { fetch: deps.fetch || fetch, now: deps.now || Date.now };
-  const u = new URL(req.url), path = u.pathname, origin = u.origin, today = dayOf(deps.now());
+  const u = new URL(req.url), origin = u.origin, today = dayOf(deps.now());
+  // French lives under /fr/: only the pages that are translated (home and submit) answer there, as the same handler with lang = 'fr'.
+  // Any other /fr/<x> is left alone, because it may be a GitHub owner called "fr".
+  const frm = /^\/fr(\/|\/submit)?$/.exec(u.pathname), lang = frm ? 'fr' : 'en';
+  const path = frm ? (frm[1] === '/submit' ? '/submit' : '/') : u.pathname;
   const asked = (u.searchParams.has('period') ? u.searchParams.get('period') : u.searchParams.get('type'))?.toLowerCase() ?? null;
   const known = asked !== null && Object.hasOwn(PERIODS, asked);
   const period = known ? asked : 'daily';
@@ -204,7 +208,7 @@ export async function handle(req, env, deps = {}) {
   const a = await authRoute(req, env, deps.now());
   if (a) return a;
   const who = await userOf(req, env);
-  const html = (s, status = 200) => mk(s, status, who);
+  const html = (s, status = 200) => mk(s, status, who, lang);
   if (path === '/api/repos') {
     const results = (await load(env, today, deps.now())).products.map(({ slug, repo }) => ({ slug, repo }));
     // Public list of the repos Ranker tracks; Cilytics reads it from the browser to suggest what to scan.
@@ -350,7 +354,7 @@ export async function handle(req, env, deps = {}) {
     return json({ items: page.mentionItems(ms, ps) });
   }
   if (path === '/live') return (async () => { const d = await load(env, today, deps.now()); return html(page.live(ranked(d, 'daily', today), d.mentions)); })();
-  if (path === '/submit') return html(page.submit(who, u.searchParams.get('url') || ''));
+  if (path === '/submit') return html(page.submit(who, u.searchParams.get('url') || '', lang));
   if (path === '/badges') { const d = await load(env, today, deps.now()); return html(page.badges(ranked(d, 'daily', today), origin)); }
   if (path === '/') {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -359,7 +363,7 @@ export async function handle(req, env, deps = {}) {
     const d = await load(env, today, deps.now());
     const includeAwesome = u.searchParams.get('awesome') === '1';
     const rows = ranked(d, period, today);
-    const response = html(page.home(includeAwesome ? rows : withoutAwesome(rows), period, d.snaps, d.mentions, includeAwesome));
+    const response = html(page.home(includeAwesome ? rows : withoutAwesome(rows), period, d.snaps, d.mentions, includeAwesome, lang));
     return req.method === 'HEAD' ? new Response(null, response) : response;
   }
   return new Response(
