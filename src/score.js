@@ -47,7 +47,7 @@ export function earned(p, products, snaps, today = dayOf(), { top = 10, days = 9
     if (list.length) lines.push({ slug: pr.slug, lang: pr.language || '', list });
   }
   const at = (list, day) => { let r = null; for (const s of list) { if (s.day > day) break; r = s; } return r; };
-  const mine = (by.get(p.slug) || []).map((s) => s.day).filter((d) => d >= addDays(today, -days)).sort();
+  const mine = (by.get(p.slug) || []).map((s) => s.day).filter((d) => d >= addDays(today, -days)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const out = [], best = {};
   for (const day of mine) for (const period of ['daily', 'weekly', 'monthly']) {
     const start = addDays(day, -PERIODS[period]), rows = [];

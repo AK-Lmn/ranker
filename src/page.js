@@ -108,7 +108,7 @@ export function home(rows, period, snaps = [], ments = [], awesome = false) {
   const list = rows.length
     ? rows.slice(0, 100).map((r, i) => rowHtml(r, snaps, ments, period, i >= 50 ? ' hidden data-more="1"' : '')).join('')
     : '<p class="sub" style="padding:24px 0">No products yet. <a href="/submit" style="text-decoration:underline">Be the first</a>.</p>';
-  const langs = [...new Set(rows.map((r) => r.language).filter(Boolean))].sort();
+  const langs = [...new Set(rows.map((r) => r.language).filter(Boolean))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const sample = rows[0]?.slug || 'sample';
   const cats = [...new Set(rows.flatMap((r) => String(r.topics || '').split(',').filter(Boolean)))].slice(0, 12);
   const tick = ments.slice(0, 8).map((m) => `<span style="white-space:nowrap">${esc(SRC[m.source] || m.source)} &middot; ${esc(m.who || '')} &middot; ${esc((rows.find((r) => r.slug === m.slug) || {}).name || m.slug)}</span>`).join('<span style="opacity:.4"> &nbsp;/&nbsp; </span>');
