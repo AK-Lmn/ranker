@@ -1,6 +1,7 @@
 // Flisk Ranker Worker: routes plus the hourly snapshot job.
 import { parseRepo, repoFromPath, resolveLink, slugOf, fetchRepo, hasBadge, fetchFacts, isSite, siteOf, fetchSite, hasSiteBadge } from './github.js';
 import { trending, earned, withoutAwesome, PERIODS, dayOf } from './score.js';
+import { lookup, lookupRow } from './lookup.js';
 import { badgeSvg } from './badge.js';
 import * as page from './page.js';
 import { authRoute, userOf } from './auth.js';
@@ -253,6 +254,16 @@ export async function handle(req, env, deps = {}) {
       await env.DB.batch(rows.slice(i, i + 45).map((r) => st.bind(r.slug, JSON.stringify({ ...prev[r.slug], ...r.facts }), now)));
     }
     return json({ saved: rows.length });
+  }
+  if (path === '/api/lookup') {
+    // Public product lookup for agents: "kiro amazon install" finds Kiro. Reads the same catalog as /api/search.
+    const q = u.searchParams.get('q') || '';
+    const d = await load(env, today, deps.now());
+    const matches = lookup(q, withoutAwesome(ranked(d, 'daily', today))).map(lookupRow);
+    const r = json({ q, matches });
+    r.headers.set('access-control-allow-origin', '*');
+    r.headers.set('cache-control', 'public, max-age=300');
+    return r;
   }
   if (path === '/api/search') {
     const sp = u.searchParams, qs = (sp.get('q') || '').trim().toLowerCase().slice(0, 60);
