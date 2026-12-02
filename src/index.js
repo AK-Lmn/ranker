@@ -375,7 +375,14 @@ export async function handle(req, env, deps = {}) {
     const includeAwesome = u.searchParams.get('awesome') === '1';
     const rows = ranked(d, period, today);
     const response = html(page.home(includeAwesome ? rows : withoutAwesome(rows), period, d.snaps, d.mentions, includeAwesome, lang));
-    return req.method === 'HEAD' ? new Response(null, response) : response;
+    if (req.headers.has('cookie')) {
+      response.headers.set('cache-control', 'private, no-store');
+      response.headers.append('vary', 'Cookie');
+      return req.method === 'HEAD' ? new Response(null, response) : response;
+    }
+    const cached = await cachedResponse(req, await response.text(), 'text/html; charset=utf-8', 'public, max-age=300');
+    cached.headers.append('vary', 'Cookie');
+    return cached;
   }
   return new Response(
     '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Not found | Ranker</title></head><body><main><h1>Not found.</h1><p><a href="/">Back to Ranker</a></p></main></body></html>',

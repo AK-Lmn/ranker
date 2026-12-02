@@ -38,3 +38,25 @@ test('signed out and forged cookie: no hook', async () => {
     expect(html).toContain('href="/login"');
   }
 });
+
+test('the public home has a validator, while signed-in home stays private', async () => {
+  const { env, cookie } = await session();
+  const home = (headers = {}, method = 'GET') => handle(new Request(O + '/', { headers, method }), env);
+  const guest = await home();
+  const tag = guest.headers.get('etag');
+  expect(guest.headers.get('cache-control')).toBe('public, max-age=300');
+  expect(guest.headers.get('vary')).toBe('Cookie');
+  expect(tag).toMatch(/^"[0-9a-f]{64}"$/);
+  const cached = await home({ 'if-none-match': tag });
+  expect(cached.status).toBe(304);
+  expect(cached.headers.get('vary')).toBe('Cookie');
+  expect(await cached.text()).toBe('');
+  const head = await home({}, 'HEAD');
+  expect(head.headers.get('etag')).toBe(tag);
+  expect(await head.text()).toBe('');
+  const signedIn = await home({ cookie, 'if-none-match': tag });
+  expect(signedIn.status).toBe(200);
+  expect(signedIn.headers.get('cache-control')).toBe('private, no-store');
+  expect(signedIn.headers.get('vary')).toBe('Cookie');
+  expect(hooks(await signedIn.text())).toEqual(['octo-cat']);
+});
