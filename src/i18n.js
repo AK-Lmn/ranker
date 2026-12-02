@@ -1,6 +1,11 @@
 // Languages other than English. English is the default and lives inline in page.js; a French page is the same
 // template with each English string looked up here. A missing key falls back to the English text.
-export const LANGS = ['en', 'fr'];
+// The languages this site serves, English first. The header picker lists exactly these, in this order.
+export const LANG_LIST = [
+  { code: 'en', native: 'English', home: '/' },
+  { code: 'fr', native: 'Français', home: '/fr/' },
+];
+export const LANGS = LANG_LIST.map((l) => l.code);
 export const BASE = 'https://ranker.flisk.si';
 
 const FR = {
